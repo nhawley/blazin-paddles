@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Navigation from '../components/Navigation';
+import { useReservations, formatDate, type DurationMins } from '../context/ReservationsContext';
 
 // Mock data for courts/bays
 const courts = [
@@ -40,37 +41,54 @@ const generateWeekDays = () => {
   return days;
 };
 
+function slotKey(court: string, date: string, hour: number) {
+  return `${court}-${date}-${hour}`;
+}
+
 export default function BookCourt() {
+  const { addReservation, getReservedSlotsForDate } = useReservations();
   const [selectedDay, setSelectedDay] = useState(0);
   const [showBookingModal, setShowBookingModal] = useState(false);
   const [selectedSlot, setSelectedSlot] = useState<{ court: string; time: string; hour: number } | null>(null);
+  const [durationMins, setDurationMins] = useState<DurationMins>(60);
+  const [modalCourt, setModalCourt] = useState<string>('');
+  const [bookingError, setBookingError] = useState<string | null>(null);
   
   const weekDays = generateWeekDays();
   const timeSlots = generateTimeSlots();
-  
-  // Mock reserved slots (court name + hour)
-  const reservedSlots = new Set([
-    'Battery Bay-8',
-    'Battery Bay-9',
-    'Battery Bay-10',
-    'Paddington Pickle Court-14',
-    'Paddington Pickle Court-15',
-    'Smash Central-18',
-    'Smash Central-19',
-  ]);
+  const selectedDate = formatDate(weekDays[selectedDay].fullDate);
+  const reservedSlots = getReservedSlotsForDate(selectedDate);
   
   const handleSlotClick = (court: string, time: string, hour: number) => {
-    const slotKey = `${court}-${hour}`;
-    if (!reservedSlots.has(slotKey)) {
+    const key = slotKey(court, selectedDate, hour);
+    if (!reservedSlots.has(key)) {
       setSelectedSlot({ court, time, hour });
+      setModalCourt(court);
+      setDurationMins(60);
+      setBookingError(null);
       setShowBookingModal(true);
     }
   };
   
+  const hoursForDuration = (d: DurationMins) => d / 60;
+  const endHour = selectedSlot ? selectedSlot.hour + hoursForDuration(durationMins) : 0;
+  const wouldOverflow = selectedSlot ? endHour > 22 : false;
+  
   const handleBooking = () => {
-    // This will connect to the backend later
-    alert(`Booked ${selectedSlot?.court} at ${selectedSlot?.time}!`);
-    setShowBookingModal(false);
+    if (!selectedSlot || wouldOverflow) return;
+    setBookingError(null);
+    const result = addReservation({
+      court: modalCourt,
+      date: selectedDate,
+      startHour: selectedSlot.hour,
+      durationMins,
+    });
+    if (result.success) {
+      setShowBookingModal(false);
+      setSelectedSlot(null);
+    } else {
+      setBookingError(result.conflict ?? 'Could not complete booking.');
+    }
   };
   
   return (
@@ -129,8 +147,8 @@ export default function BookCourt() {
                     {slot.time}
                   </div>
                   {courts.map((court) => {
-                    const slotKey = `${court.name}-${slot.hour}`;
-                    const isReserved = reservedSlots.has(slotKey);
+                    const key = slotKey(court.name, selectedDate, slot.hour);
+                    const isReserved = reservedSlots.has(key);
                     
                     return (
                       <button
@@ -166,39 +184,47 @@ export default function BookCourt() {
             
             <div className="space-y-6 mb-8">
               <div className="bg-[#FFF5E6] p-6 rounded-[20px]">
-                <label className="block text-sm font-medium text-[#6e6e73] mb-2">Court Type</label>
-                <div className="text-xl font-semibold">{selectedSlot.court}</div>
+                <label className="block text-sm font-medium text-[#6e6e73] mb-2">Start time</label>
+                <div className="text-xl font-semibold">{selectedSlot.time}</div>
               </div>
               
               <div className="bg-[#FFF5E6] p-6 rounded-[20px]">
                 <label className="block text-sm font-medium text-[#6e6e73] mb-2">Length of Time</label>
-                <select className="w-full p-4 rounded-[20px] border-2 border-[rgba(255,107,53,0.2)] bg-white/80 backdrop-blur-[10px] text-base focus:border-[#FF6B35] focus:outline-none focus:ring-4 focus:ring-[rgba(255,107,53,0.1)]">
-                  <option>30 mins</option>
-                  <option>60 mins</option>
-                  <option>90 mins</option>
-                  <option>120 mins</option>
+                <select
+                  value={durationMins}
+                  onChange={(e) => setDurationMins(Number(e.target.value) as DurationMins)}
+                  className="w-full p-4 rounded-[20px] border-2 border-[rgba(255,107,53,0.2)] bg-white/80 backdrop-blur-[10px] text-base focus:border-[#FF6B35] focus:outline-none focus:ring-4 focus:ring-[rgba(255,107,53,0.1)]"
+                >
+                  <option value={30}>30 mins</option>
+                  <option value={60}>60 mins</option>
+                  <option value={90}>90 mins</option>
+                  <option value={120}>120 mins</option>
                 </select>
               </div>
               
               <div className="bg-[#FFF5E6] p-6 rounded-[20px]">
                 <label className="block text-sm font-medium text-[#6e6e73] mb-2">Court Selection</label>
-                <select className="w-full p-4 rounded-[20px] border-2 border-[rgba(255,107,53,0.2)] bg-white/80 backdrop-blur-[10px] text-base focus:border-[#FF6B35] focus:outline-none focus:ring-4 focus:ring-[rgba(255,107,53,0.1)]">
-                  <option>{selectedSlot.court}</option>
-                  {courts.filter(c => c.name !== selectedSlot.court).map(c => (
-                    <option key={c.id}>{c.name}</option>
+                <select
+                  value={modalCourt}
+                  onChange={(e) => setModalCourt(e.target.value)}
+                  className="w-full p-4 rounded-[20px] border-2 border-[rgba(255,107,53,0.2)] bg-white/80 backdrop-blur-[10px] text-base focus:border-[#FF6B35] focus:outline-none focus:ring-4 focus:ring-[rgba(255,107,53,0.1)]"
+                >
+                  {courts.map((c) => (
+                    <option key={c.id} value={c.name}>{c.name}</option>
                   ))}
                 </select>
               </div>
               
-              <div className="bg-[#FFF5E6] p-6 rounded-[20px]">
-                <label className="block text-sm font-medium text-[#6e6e73] mb-2">Credits</label>
-                <div className="text-xl font-semibold">3 Credits</div>
-              </div>
-              
-              <div className="bg-[#FFF5E6] p-6 rounded-[20px]">
-                <label className="block text-sm font-medium text-[#6e6e73] mb-2">Credits Remaining</label>
-                <div className="text-xl font-semibold">3 Credits</div>
-              </div>
+              {bookingError && (
+                <div className="p-4 rounded-[20px] bg-[#FF3B30]/10 text-[#FF3B30] text-sm font-medium">
+                  {bookingError}
+                </div>
+              )}
+              {wouldOverflow && (
+                <div className="p-4 rounded-[20px] bg-amber-100 text-amber-800 text-sm font-medium">
+                  This duration would extend past 10 PM. Choose a shorter length or earlier start.
+                </div>
+              )}
             </div>
             
             <div className="flex gap-4">
@@ -210,7 +236,8 @@ export default function BookCourt() {
               </button>
               <button
                 onClick={handleBooking}
-                className="flex-1 px-8 py-4 rounded-full bg-gradient-to-r from-[#FF6B35] to-[#FF8C5A] text-white font-semibold text-lg shadow-[0_8px_24px_rgba(255,107,53,0.3)] hover:shadow-[0_12px_32px_rgba(255,107,53,0.4)] hover:-translate-y-0.5 transition-all duration-300"
+                disabled={wouldOverflow}
+                className="flex-1 px-8 py-4 rounded-full bg-gradient-to-r from-[#FF6B35] to-[#FF8C5A] text-white font-semibold text-lg shadow-[0_8px_24px_rgba(255,107,53,0.3)] hover:shadow-[0_12px_32px_rgba(255,107,53,0.4)] hover:-translate-y-0.5 transition-all duration-300 disabled:opacity-50 disabled:pointer-events-none disabled:transform-none"
               >
                 Complete Booking!
               </button>
