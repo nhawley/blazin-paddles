@@ -9,35 +9,17 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { useAuth } from './AuthContext';
 
 export type DurationMins = 30 | 60 | 90 | 120;
 
 export type Reservation = {
   id: string;
   court: string;
-  date: string; // YYYY-MM-DD
+  date: string;
   startHour: number;
   durationMins: DurationMins;
 };
-
-const STORAGE_KEY = 'blazin-paddles-reservations';
-
-function loadFromStorage(): Reservation[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as Reservation[];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveToStorage(reservations: Reservation[]) {
-  if (typeof window === 'undefined') return;
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(reservations));
-}
 
 function formatDate(d: Date): string {
   const y = d.getFullYear();
@@ -50,88 +32,142 @@ function slotKey(court: string, date: string, hour: number): string {
   return `${court}-${date}-${hour}`;
 }
 
-function hoursForDuration(durationMins: DurationMins): number {
-  return durationMins / 60;
-}
-
 type ReservationsContextValue = {
   reservations: Reservation[];
-  addReservation: (r: Omit<Reservation, 'id'>) => { success: boolean; conflict?: string };
-  removeReservation: (id: string) => void;
+  loading: boolean;
+  addReservation: (r: Omit<Reservation, 'id'>) => Promise<{ success: boolean; conflict?: string }>;
+  removeReservation: (id: string) => Promise<void>;
   getReservedSlotsForDate: (date: string) => Set<string>;
+  fetchReservedSlotsForDate: (date: string) => Promise<void>;
 };
 
 const ReservationsContext = createContext<ReservationsContextValue | null>(null);
 
 export function ReservationsProvider({ children }: { children: ReactNode }) {
+  const { token } = useAuth();
   const [reservations, setReservations] = useState<Reservation[]>([]);
+  const [reservedSlotsByDate, setReservedSlotsByDate] = useState<Record<string, Set<string>>>({});
+  const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
-    setReservations(loadFromStorage());
-  }, []);
-
-  const persist = useCallback((next: Reservation[]) => {
-    setReservations(next);
-    saveToStorage(next);
-  }, []);
-
-  const addReservation = useCallback(
-    (r: Omit<Reservation, 'id'>): { success: boolean; conflict?: string } => {
-      const existing = loadFromStorage();
-      const slots = new Set<string>();
-      for (const res of existing) {
-        const hrs = hoursForDuration(res.durationMins);
-        for (let h = 0; h < hrs; h++) {
-          slots.add(slotKey(res.court, res.date, res.startHour + h));
-        }
+  const fetchMyReservations = useCallback(async () => {
+    if (!token) {
+      setReservations([]);
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await fetch('/api/reservations?mine=true', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        setReservations([]);
+        return;
       }
-      const hours = hoursForDuration(r.durationMins);
-      for (let h = 0; h < hours; h++) {
-        const key = slotKey(r.court, r.date, r.startHour + h);
-        if (slots.has(key)) {
-          return { success: false, conflict: 'That time is already reserved.' };
-        }
-        slots.add(key);
-      }
-      const id = `res-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-      const next = [...existing, { ...r, id }];
-      persist(next);
-      return { success: true };
-    },
-    [persist]
-  );
+      const data = await res.json();
+      setReservations(data.reservations ?? []);
+    } catch {
+      setReservations([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [token]);
 
-  const removeReservation = useCallback(
-    (id: string) => {
-      const existing = loadFromStorage();
-      persist(existing.filter((r) => r.id !== id));
-    },
-    [persist]
-  );
+  const fetchReservedSlotsForDate = useCallback(async (date: string) => {
+    try {
+      const res = await fetch(`/api/reservations?date=${encodeURIComponent(date)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      const set = new Set<string>(data.reservedSlots ?? []);
+      setReservedSlotsByDate((prev) => ({ ...prev, [date]: set }));
+    } catch {
+      // keep existing or empty
+    }
+  }, []);
 
   const getReservedSlotsForDate = useCallback(
     (date: string): Set<string> => {
-      const set = new Set<string>();
-      for (const res of reservations) {
-        if (res.date !== date) continue;
-        const hours = hoursForDuration(res.durationMins);
-        for (let h = 0; h < hours; h++) {
-          set.add(slotKey(res.court, res.date, res.startHour + h));
-        }
-      }
-      return set;
+      return reservedSlotsByDate[date] ?? new Set();
     },
-    [reservations]
+    [reservedSlotsByDate]
   );
+
+  const addReservation = useCallback(
+    async (r: Omit<Reservation, 'id'>): Promise<{ success: boolean; conflict?: string }> => {
+      if (!token) return { success: false, conflict: 'Please log in to book.' };
+      try {
+        const res = await fetch('/api/reservations', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            court: r.court,
+            date: r.date,
+            startHour: r.startHour,
+            durationMins: r.durationMins,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 409) {
+          return { success: false, conflict: data.error ?? 'That time is already reserved.' };
+        }
+        if (!res.ok) {
+          return { success: false, conflict: data.error ?? 'Booking failed.' };
+        }
+        await fetchMyReservations();
+        await fetchReservedSlotsForDate(r.date);
+        return { success: true };
+      } catch {
+        return { success: false, conflict: 'Booking failed.' };
+      }
+    },
+    [token, fetchMyReservations, fetchReservedSlotsForDate]
+  );
+
+  const removeReservation = useCallback(
+    async (id: string) => {
+      if (!token) return;
+      try {
+        const res = await fetch(`/api/reservations/${id}`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (res.ok) {
+          const resToUpdate = reservations.find((r) => r.id === id);
+          if (resToUpdate) {
+            await fetchReservedSlotsForDate(resToUpdate.date);
+          }
+          await fetchMyReservations();
+        }
+      } catch {
+        // ignore
+      }
+    },
+    [token, reservations, fetchMyReservations, fetchReservedSlotsForDate]
+  );
+
+  useEffect(() => {
+    fetchMyReservations();
+  }, [fetchMyReservations]);
 
   const value = useMemo<ReservationsContextValue>(
     () => ({
       reservations,
+      loading,
       addReservation,
       removeReservation,
       getReservedSlotsForDate,
+      fetchReservedSlotsForDate,
     }),
-    [reservations, addReservation, removeReservation, getReservedSlotsForDate]
+    [
+      reservations,
+      loading,
+      addReservation,
+      removeReservation,
+      getReservedSlotsForDate,
+      fetchReservedSlotsForDate,
+    ]
   );
 
   return (

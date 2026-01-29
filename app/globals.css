@@ -41,34 +41,34 @@ body {
   overflow-x: hidden;
 }
 
-/* Liquid Blob Backgrounds */
+/* Liquid Blob Backgrounds - contained and subtle */
 body::before,
 body::after {
   content: '';
   position: fixed;
   border-radius: 50%;
-  filter: blur(80px);
-  opacity: 0.4;
+  filter: blur(100px);
+  opacity: 0.15;
   z-index: 0;
   pointer-events: none;
   animation: float 20s infinite ease-in-out;
 }
 
 body::before {
-  width: 600px;
-  height: 600px;
+  width: 400px;
+  height: 400px;
   background: #FF6B35;
-  top: -200px;
-  right: -200px;
+  top: -100px;
+  right: -100px;
   animation-delay: -5s;
 }
 
 body::after {
-  width: 500px;
-  height: 500px;
+  width: 350px;
+  height: 350px;
   background: #FFB347;
-  bottom: -150px;
-  left: -150px;
+  bottom: -100px;
+  left: -100px;
   animation-delay: -10s;
 }
 

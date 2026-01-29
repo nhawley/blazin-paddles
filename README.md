@@ -1,10 +1,21 @@
 # Blazin' Paddles
 
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+Pickleball court booking app with PostgreSQL, authentication, and shared availability.
+
+## Database (PostgreSQL)
+
+1. Create a database (e.g. `blazin_paddles`).
+2. Run the schema:
+   ```bash
+   psql -d blazin_paddles -f scripts/init-db.sql
+   ```
+3. Copy `.env.example` to `.env` and set:
+   - `DATABASE_URL` – PostgreSQL connection string (e.g. `postgresql://user:pass@localhost:5432/blazin_paddles`)
+   - `JWT_SECRET` – at least 32 characters (e.g. `openssl rand -hex 32`)
 
 ## Getting Started
 
-First, run the development server:
+First, install dependencies and run the development server:
 
 ```bash
 npm run dev

@@ -1,7 +1,10 @@
 'use client';
 
+import { useEffect } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import Navigation from '../components/Navigation';
+import { useAuth } from '../context/AuthContext';
 import { useReservations } from '../context/ReservationsContext';
 
 function formatTimeRange(startHour: number, durationMins: number) {
@@ -20,6 +23,8 @@ function formatDisplayDate(iso: string) {
 }
 
 export default function MySessions() {
+  const router = useRouter();
+  const { user, loading: authLoading } = useAuth();
   const { reservations, removeReservation } = useReservations();
   const creditsPerHalfHour = 1;
   const creditBudget = 10;
@@ -29,88 +34,117 @@ export default function MySessions() {
     (a, b) => a.date.localeCompare(b.date) || a.startHour - b.startHour
   );
 
+  useEffect(() => {
+    if (!authLoading && !user) {
+      router.replace('/login');
+    }
+  }, [user, authLoading, router]);
+
+  if (authLoading || !user) {
+    return (
+      <>
+        <Navigation />
+        <main className="relative z-10 pt-28 md:pt-32 pb-16 px-5 flex justify-center items-center min-h-[40vh]">
+          <p className="text-[#6e6e73]">Loading…</p>
+        </main>
+      </>
+    );
+  }
+
   return (
     <>
       <Navigation />
-      <main className="relative z-10 pt-24 pb-16 px-5 md:px-10 max-w-[1200px] mx-auto">
-        <h1 className="text-5xl font-semibold mb-12 text-center bg-gradient-to-r from-[#FF6B35] to-[#FFB347] bg-clip-text text-transparent">
+      <main className="relative z-10 pb-16 px-5 md:px-10 w-full flex flex-col items-center" style={{ paddingTop: '120px' }}>
+        <h1 className="text-3xl md:text-4xl lg:text-5xl font-semibold text-center bg-gradient-to-r from-[#FF6B35] to-[#FFB347] bg-clip-text text-transparent" style={{ marginBottom: '20px' }}>
           My Sessions
         </h1>
+        <p className="text-center text-[#6e6e73] text-base md:text-lg lg:text-xl" style={{ marginBottom: '50px' }}>
+          View and manage your upcoming court reservations.
+        </p>
         
-        <div className="grid md:grid-cols-2 gap-8">
-          <div className="space-y-6">
+        <div className="w-full max-w-[1000px] flex flex-col items-center">
+          {/* Credit Summary - horizontal layout */}
+          <div className="w-full flex flex-wrap justify-center gap-4 lg:gap-6" style={{ marginBottom: '50px' }}>
+            <div className="bg-transparent rounded-[20px] p-6 lg:p-8 border border-[rgba(255,107,53,0.15)] min-w-[140px] lg:min-w-[180px] text-center">
+              <div className="text-4xl lg:text-5xl font-bold mb-2 text-[#1d1d1f]">{creditBudget}</div>
+              <div className="text-sm md:text-base lg:text-lg text-[#6e6e73]">Credit Budget</div>
+            </div>
+            
+            <div className="bg-transparent rounded-[20px] p-6 lg:p-8 border border-[rgba(255,107,53,0.15)] min-w-[140px] lg:min-w-[180px] text-center">
+              <div className="text-4xl lg:text-5xl font-bold mb-2 text-[#1d1d1f]">{creditsUsed}</div>
+              <div className="text-sm md:text-base lg:text-lg text-[#6e6e73]">Credits Used</div>
+            </div>
+            
+            <div className="bg-[rgba(255,107,53,0.08)] rounded-[20px] p-6 lg:p-8 border border-[rgba(255,107,53,0.2)] min-w-[140px] lg:min-w-[180px] text-center">
+              <div className="text-4xl lg:text-5xl font-bold mb-2 text-[#FF6B35]">{creditsRemaining}</div>
+              <div className="text-sm md:text-base lg:text-lg text-[#6e6e73]">Credits Remain</div>
+            </div>
+          </div>
+          
+          {/* Sessions list */}
+          <div className="w-full flex flex-col items-center" style={{ marginBottom: '40px' }}>
+            <p className="text-sm md:text-base lg:text-lg font-medium text-[#6e6e73] mb-6 text-center">Your upcoming sessions</p>
+            
             {sorted.length === 0 ? (
-              <div className="bg-white/80 backdrop-blur-[20px] rounded-[28px] p-12 border border-[rgba(255,107,53,0.1)] shadow-[0_8px_32px_rgba(255,107,53,0.08)] text-center text-[#6e6e73]">
-                <p className="text-xl mb-4">No upcoming sessions.</p>
+              <div className="bg-transparent rounded-[20px] p-8 lg:p-12 border border-[rgba(255,107,53,0.15)] text-center text-[#6e6e73] max-w-[500px] w-full">
+                <p className="text-lg md:text-xl lg:text-2xl mb-6">No upcoming sessions.</p>
                 <Link
                   href="/book-court"
-                  className="inline-block px-8 py-4 rounded-full bg-gradient-to-r from-[#FF6B35] to-[#FF8C5A] text-white font-semibold shadow-[0_8px_24px_rgba(255,107,53,0.3)] hover:shadow-[0_12px_32px_rgba(255,107,53,0.4)] hover:-translate-y-0.5 transition-all duration-300"
+                  className="inline-block rounded-full bg-gradient-to-r from-[#FF6B35] to-[#FF8C5A] text-white font-semibold text-base lg:text-lg shadow-[0_8px_24px_rgba(255,107,53,0.3)] hover:shadow-[0_12px_32px_rgba(255,107,53,0.4)] hover:-translate-y-0.5 transition-all duration-300"
+                  style={{ paddingLeft: '48px', paddingRight: '48px', paddingTop: '16px', paddingBottom: '16px', minWidth: '260px', textAlign: 'center' }}
                 >
                   Book a Court / Bay
                 </Link>
               </div>
             ) : (
-              sorted.map((session) => {
-                const credits = (session.durationMins / 30) * creditsPerHalfHour;
-                return (
-                  <div
-                    key={session.id}
-                    className="bg-white/80 backdrop-blur-[20px] rounded-[28px] p-8 border border-[rgba(255,107,53,0.1)] shadow-[0_8px_32px_rgba(255,107,53,0.08)] transition-all duration-400 hover:-translate-y-2 hover:scale-[1.02] hover:shadow-[0_16px_48px_rgba(255,107,53,0.15)] hover:border-[rgba(255,107,53,0.3)]"
-                  >
-                    <div className="flex justify-between items-start mb-4">
-                      <div className="flex-1 bg-[#FFF5E6] p-6 rounded-[20px]">
-                        <h3 className="text-xl font-semibold mb-2">{formatDisplayDate(session.date)}</h3>
-                        <p className="text-2xl font-semibold text-[#FF6B35] mb-1">{session.court}</p>
-                        <p className="text-[#6e6e73]">{formatTimeRange(session.startHour, session.durationMins)}</p>
-                      </div>
-                      <div className="ml-4 bg-gradient-to-br from-[#FF6B35] to-[#FFB347] text-white px-6 py-4 rounded-[20px] shadow-[0_4px_16px_rgba(255,107,53,0.3)] min-w-[120px] text-center">
-                        <div className="text-3xl font-bold">{credits}</div>
-                        <div className="text-sm">Credit{credits !== 1 ? 's' : ''}</div>
+              <div className="w-full max-w-[700px] space-y-4 lg:space-y-6">
+                {sorted.map((session) => {
+                  const credits = (session.durationMins / 30) * creditsPerHalfHour;
+                  return (
+                    <div
+                      key={session.id}
+                      className="bg-transparent rounded-[20px] p-6 lg:p-8 border border-[rgba(255,107,53,0.15)] transition-all duration-300 hover:border-[rgba(255,107,53,0.3)]"
+                    >
+                      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                        <div className="flex-1">
+                          <h3 className="text-lg lg:text-xl font-semibold mb-1 text-[#1d1d1f]">{formatDisplayDate(session.date)}</h3>
+                          <p className="text-xl lg:text-2xl font-semibold text-[#FF6B35] mb-1">{session.court}</p>
+                          <p className="text-sm md:text-base lg:text-lg text-[#6e6e73]">{formatTimeRange(session.startHour, session.durationMins)}</p>
+                        </div>
+                        <div className="flex items-center gap-4">
+                          <div 
+                            className="bg-gradient-to-br from-[#FF6B35] to-[#FFB347] text-white rounded-[16px] text-center"
+                            style={{ paddingLeft: '24px', paddingRight: '24px', paddingTop: '16px', paddingBottom: '16px' }}
+                          >
+                            <div className="text-2xl lg:text-3xl font-bold">{credits}</div>
+                            <div className="text-xs lg:text-sm">Credit{credits !== 1 ? 's' : ''}</div>
+                          </div>
+                          <button
+                            onClick={() => removeReservation(session.id)}
+                            className="rounded-full border-2 border-[#FF3B30] text-[#FF3B30] text-sm lg:text-base font-semibold hover:bg-[#FF3B30]/10 transition-all duration-300 whitespace-nowrap"
+                            style={{ paddingLeft: '24px', paddingRight: '24px', paddingTop: '12px', paddingBottom: '12px' }}
+                          >
+                            Cancel
+                          </button>
+                        </div>
                       </div>
                     </div>
-                    <button
-                      onClick={() => removeReservation(session.id)}
-                      className="w-full mt-4 px-4 py-2 rounded-full border-2 border-[#FF3B30] text-[#FF3B30] text-sm font-semibold hover:bg-[#FF3B30]/10 transition-all duration-300"
-                    >
-                      Cancel session
-                    </button>
-                  </div>
-                );
-              })
+                  );
+                })}
+              </div>
             )}
           </div>
           
-          <div className="space-y-6">
-            <h2 className="text-3xl font-semibold mb-6">Credit Balance</h2>
-            
-            <div className="bg-white/80 backdrop-blur-[20px] rounded-[28px] p-8 border border-[rgba(255,107,53,0.1)] shadow-[0_8px_32px_rgba(255,107,53,0.08)]">
-              <div className="text-center mb-6">
-                <div className="text-5xl font-bold mb-2">{creditBudget}</div>
-                <div className="text-lg text-[#6e6e73]">Credit Budget</div>
-              </div>
-            </div>
-            
-            <div className="bg-white/80 backdrop-blur-[20px] rounded-[28px] p-8 border border-[rgba(255,107,53,0.1)] shadow-[0_8px_32px_rgba(255,107,53,0.08)]">
-              <div className="text-center mb-6">
-                <div className="text-5xl font-bold mb-2">{creditsUsed}</div>
-                <div className="text-lg text-[#6e6e73]">Credits Used</div>
-              </div>
-            </div>
-            
-            <div className="bg-[#FFF5E6] rounded-[28px] p-8 border border-[rgba(255,107,53,0.2)] shadow-[0_8px_32px_rgba(255,107,53,0.08)]">
-              <div className="text-center mb-6">
-                <div className="text-5xl font-bold mb-2">{creditsRemaining}</div>
-                <div className="text-lg text-[#6e6e73]">Credits Remain</div>
-              </div>
-            </div>
-            
+          {/* Book button at bottom */}
+          {sorted.length > 0 && (
             <Link
               href="/book-court"
-              className="block w-full text-center px-8 py-6 rounded-full bg-gradient-to-r from-[#34C759] to-[#30D158] text-white font-semibold text-xl shadow-[0_8px_24px_rgba(52,199,89,0.3)] hover:shadow-[0_12px_32px_rgba(52,199,89,0.4)] hover:-translate-y-1 transition-all duration-300"
+              className="inline-block text-center rounded-full bg-gradient-to-r from-[#FF6B35] to-[#FF8C5A] text-white font-semibold text-lg lg:text-xl shadow-[0_8px_24px_rgba(255,107,53,0.3)] hover:shadow-[0_12px_32px_rgba(255,107,53,0.4)] hover:-translate-y-1 transition-all duration-300"
+              style={{ paddingLeft: '48px', paddingRight: '48px', paddingTop: '18px', paddingBottom: '18px', minWidth: '280px' }}
             >
               Book a Court / Bay
             </Link>
-          </div>
+          )}
         </div>
       </main>
     </>
